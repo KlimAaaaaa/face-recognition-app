@@ -2,11 +2,13 @@ import tkinter as tk
 from tkinter import messagebox
 import cv2
 from PIL import Image, ImageTk
+import os
 
 from config.ui_config import UIConfig
 from screens.welcome_screen import WelcomeScreen
 from screens.camera_screen import CameraScreen
 from screens.meet_dialog import MeetDialog
+from face_detector import FaceDetector
 
 
 class FaceRecognitionApp:
@@ -23,6 +25,16 @@ class FaceRecognitionApp:
 
         self.is_camera_active = False
         self.camera = None
+        self.last_face_count = 0
+
+        # Инициализация детектора лиц ← ДОБАВЬ ЭТО
+        self.face_detector = FaceDetector()
+
+        # Инициализация переменных для виджетов
+        self.start_btn = None
+        self.stop_btn = None
+        self.status_indicator = None
+        self.info_text = None
 
         # Создаем экземпляры классов экранов
         self.welcome_screen = WelcomeScreen(root, self.ui_config, self)
@@ -82,8 +94,9 @@ class FaceRecognitionApp:
 
     def add_info(self, message):
         """Добавляет сообщение в лог"""
-        self.info_text.insert(tk.END, message + "\n")
-        self.info_text.see(tk.END)
+        if self.info_text:
+            self.info_text.insert(tk.END, message + "\n")
+            self.info_text.see(tk.END)
 
     def start_camera(self):
         """Запускает камеру"""
@@ -94,13 +107,21 @@ class FaceRecognitionApp:
                 return
 
             self.is_camera_active = True
-            self.start_btn.config(state=tk.DISABLED)
-            self.stop_btn.config(state=tk.NORMAL)
-            self.status_indicator.config(
-                text="● Активен", fg=self.ui_config.colors["success"]
-            )
+
+            if self.start_btn:
+                self.start_btn.config(state=tk.DISABLED)
+            if self.stop_btn:
+                self.stop_btn.config(state=tk.NORMAL)
+            if self.status_indicator:
+                self.status_indicator.config(
+                    text="● Активен", fg=self.ui_config.colors["success"]
+                )
+
             self.add_info("🎥 Камера запущена")
             self.add_info("👁️ Анализ изображения...")
+
+            # Сброс счетчика лиц
+            self.last_face_count = 0
 
             self.update_video()
 
@@ -112,28 +133,87 @@ class FaceRecognitionApp:
         self.is_camera_active = False
         if self.camera:
             self.camera.release()
-        self.start_btn.config(state=tk.NORMAL)
-        self.stop_btn.config(state=tk.DISABLED)
-        self.status_indicator.config(
-            text="● Ожидание", fg=self.ui_config.colors["warning"]
-        )
+
+        if self.start_btn:
+            self.start_btn.config(state=tk.NORMAL)
+        if self.stop_btn:
+            self.stop_btn.config(state=tk.DISABLED)
+        if self.status_indicator:
+            self.status_indicator.config(
+                text="● Ожидание", fg=self.ui_config.colors["warning"]
+            )
+
         self.add_info("⏹️ Камера остановлена")
 
         # Очищаем изображение камеры
-        self.camera_screen.video_label.configure(image="")
-        self.camera_screen.video_label.config(bg="#1F2937")
+        if hasattr(self, "camera_screen") and self.camera_screen.video_label:
+            self.camera_screen.video_label.configure(image="")
+            self.camera_screen.video_label.config(bg="#1F2937")
 
     def update_video(self):
-        """Обновляет видео с камеры"""
-        if self.is_camera_active:
+        """Обновляет видео с камеры с обнаружением лиц"""
+        if self.is_camera_active and self.camera:
             ret, frame = self.camera.read()
             if ret:
-                rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                img = Image.fromarray(rgb_frame)
-                img = img.resize((640, 480), Image.Resampling.LANCZOS)
-                imgtk = ImageTk.PhotoImage(image=img)
+                try:
+                    # 1. Обнаружение лиц
+                    faces = self.face_detector.detect_faces(frame)
 
-                self.camera_screen.video_label.imgtk = imgtk
-                self.camera_screen.video_label.configure(image=imgtk)
+                    # 2. Создаем подписи для лиц
+                    face_names = []
+                    for i, (x, y, w, h) in enumerate(faces):
+                        # Пока все лица "Неизвестны"
+                        face_names.append("Неизвестно")
 
+                    # 3. Рисуем лица с подписями
+                    frame_with_faces = self.face_detector.draw_faces(
+                        frame, faces, face_names
+                    )
+
+                    # 4. Добавляем отладочную информацию
+                    debug_frame = frame_with_faces.copy()
+                    cv2.putText(
+                        debug_frame,
+                        f"Лиц: {len(faces)}",
+                        (10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.7,
+                        (0, 255, 0),
+                        2,
+                    )
+
+                    # 5. Логируем изменения количества лиц
+                    if len(faces) != self.last_face_count:
+                        self.add_info(f"🙂 Обнаружено лиц: {len(faces)}")
+                        self.last_face_count = len(faces)
+
+                    # 6. Отображаем кадр
+                    rgb_frame = cv2.cvtColor(debug_frame, cv2.COLOR_BGR2RGB)
+                    img = Image.fromarray(rgb_frame)
+                    img = img.resize((640, 480), Image.Resampling.LANCZOS)
+                    imgtk = ImageTk.PhotoImage(image=img)
+
+                    if (
+                        hasattr(self, "camera_screen")
+                        and self.camera_screen.video_label
+                    ):
+                        self.camera_screen.video_label.imgtk = imgtk
+                        self.camera_screen.video_label.configure(image=imgtk)
+
+                except Exception as e:
+                    print(f"Ошибка обработки: {e}")
+                    # Показываем кадр без обработки
+                    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    img = Image.fromarray(rgb_frame)
+                    img = img.resize((640, 480), Image.Resampling.LANCZOS)
+                    imgtk = ImageTk.PhotoImage(image=img)
+
+                    if (
+                        hasattr(self, "camera_screen")
+                        and self.camera_screen.video_label
+                    ):
+                        self.camera_screen.video_label.imgtk = imgtk
+                        self.camera_screen.video_label.configure(image=imgtk)
+
+            # Планируем следующий вызов
             self.root.after(15, self.update_video)
