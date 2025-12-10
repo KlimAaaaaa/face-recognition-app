@@ -74,6 +74,15 @@ class CameraScreen:
         )
         meet_btn.pack(fill=tk.X, pady=8)
 
+        # Кнопка "Очистить базу лиц" - ДОБАВЛЕНО
+        clear_btn = self.app.create_rounded_button(
+            control_content,
+            "🗑️ Очистить базу лиц",
+            self.app.clear_faces_database,
+            style="danger"  # Новый стиль для опасных операций
+        )
+        clear_btn.pack(fill=tk.X, pady=8)
+
         separator = tk.Frame(
             control_content, height=2, bg=self.ui_config.colors["border"]
         )
@@ -136,6 +145,13 @@ class CameraScreen:
         self.app.info_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
+        # Добавляем инструкцию
         self.app.add_info("🟢 Система инициализирована")
         self.app.add_info("📷 Готов к работе с камерой")
         self.app.add_info("💚 Нажмите 'Запуск камеры'")
+        self.app.add_info("")
+        self.app.add_info("🎯 Как использовать:")
+        self.app.add_info("1. Запустите камеру")
+        self.app.add_info("2. Подойдите к камере")
+        self.app.add_info("3. Нажмите 'Познакомиться'")
+        self.app.add_info("4. Введите имя для лица")

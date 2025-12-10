@@ -9,6 +9,7 @@ from screens.welcome_screen import WelcomeScreen
 from screens.camera_screen import CameraScreen
 from screens.meet_dialog import MeetDialog
 from face_detector import FaceDetector
+from face_manager import FaceManager
 
 
 class FaceRecognitionApp:
@@ -27,8 +28,9 @@ class FaceRecognitionApp:
         self.camera = None
         self.last_face_count = 0
 
-        # Инициализация детектора лиц ← ДОБАВЬ ЭТО
+        # Инициализация детектора лиц
         self.face_detector = FaceDetector()
+        self.face_manager = FaceManager(self)
 
         # Инициализация переменных для виджетов
         self.start_btn = None
@@ -48,6 +50,10 @@ class FaceRecognitionApp:
         if style == "primary":
             bg = self.ui_config.colors["accent"]
             hover_bg = self.ui_config.colors["accent_hover"]
+            fg = "#FFFFFF"
+        elif style == "danger":  # ← ДОБАВЛЕНО
+            bg = "#DC2626"  # красный цвет
+            hover_bg = "#B91C1C"  # темно-красный при наведении
             fg = "#FFFFFF"
         else:
             bg = self.ui_config.colors["card_bg"]
@@ -97,6 +103,50 @@ class FaceRecognitionApp:
         if self.info_text:
             self.info_text.insert(tk.END, message + "\n")
             self.info_text.see(tk.END)
+
+    def clear_faces_database(self):
+        """Очистка базы всех сохраненных лиц"""
+        if not hasattr(self, "face_manager"):
+            messagebox.showwarning("Внимание", "Менеджер лиц не инициализирован")
+            return
+
+        # Подтверждение действия
+        confirm = messagebox.askyesno(
+            "Подтверждение",
+            "Вы уверены, что хотите удалить ВСЕ сохраненные лица?\n\n"
+            "Это действие нельзя отменить.\n"
+            "Будут удалены:\n"
+            "• Все известные лица из базы\n"
+            "• Все сохраненные фотографии\n"
+            "• Все данные о распознавании",
+        )
+
+        if not confirm:
+            return
+
+        try:
+            # Вызываем метод очистки в FaceManager
+            success = self.face_manager.clear_all_faces()
+
+            if success:
+                messagebox.showinfo("Успех", "База лиц успешно очищена!")
+                self.add_info("🗑️ База лиц полностью очищена")
+                self.add_info("🔄 Все данные и фотографии удалены")
+
+                # Обновляем статус
+                if self.status_indicator:
+                    self.status_indicator.config(
+                        text="● База очищена", fg=self.ui_config.colors["warning"]
+                    )
+
+                # Сбрасываем счетчик лиц для перераспознавания
+                self.last_face_count = 0
+            else:
+                messagebox.showerror("Ошибка", "Не удалось очистить базу лиц")
+
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка при очистке базы: {str(e)}")
+            self.add_info(f"❌ Ошибка очистки базы: {str(e)}")
 
     def start_camera(self):
         """Запускает камеру"""
@@ -159,15 +209,17 @@ class FaceRecognitionApp:
                     # 1. Обнаружение лиц
                     faces = self.face_detector.detect_faces(frame)
 
-                    # 2. Создаем подписи для лиц
-                    face_names = []
-                    for i, (x, y, w, h) in enumerate(faces):
-                        # Пока все лица "Неизвестны"
-                        face_names.append("Неизвестно")
+                    # 2. Распознавание лиц
+                    if hasattr(self, "face_manager"):
+                        recognized_names = self.face_manager.recognize_and_draw_faces(
+                            frame, faces
+                        )
+                    else:
+                        recognized_names = ["Неизвестно"] * len(faces)
 
                     # 3. Рисуем лица с подписями
-                    frame_with_faces = self.face_detector.draw_faces(
-                        frame, faces, face_names
+                    frame_with_faces = self.face_detector.draw_faces_with_names(
+                        frame, faces, recognized_names
                     )
 
                     # 4. Добавляем отладочную информацию
@@ -184,8 +236,21 @@ class FaceRecognitionApp:
 
                     # 5. Логируем изменения количества лиц
                     if len(faces) != self.last_face_count:
-                        self.add_info(f"🙂 Обнаружено лиц: {len(faces)}")
+                        known_count = sum(
+                            1 for name in recognized_names if name != "Неизвестно"
+                        )
+                        unknown_count = len(faces) - known_count
+
+                        self.add_info(
+                            f"🙂 Лиц: {len(faces)} (известных: {known_count}, неизвестных: {unknown_count})"
+                        )
                         self.last_face_count = len(faces)
+
+                        # Если есть неизвестные лица, предлагаем сохранить их
+                        if unknown_count > 0:
+                            self.add_info(
+                                f"❓ Есть {unknown_count} неизвестных лиц. Нажмите 'Познакомиться' для сохранения."
+                            )
 
                     # 6. Отображаем кадр
                     rgb_frame = cv2.cvtColor(debug_frame, cv2.COLOR_BGR2RGB)

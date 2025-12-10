@@ -123,6 +123,67 @@ class FaceDetector:
         """Возвращает данные о последних обнаруженных лицах"""
         return self.face_data.copy()
 
+    def draw_faces_with_names(self, image, faces, recognized_names=None):
+        """Рисует прямоугольники вокруг лиц с подписями"""
+        frame = image.copy()
+
+        for i, (x, y, w, h) in enumerate(faces):
+            # Определяем цвет
+            if recognized_names and i < len(recognized_names):
+                name = recognized_names[i]
+                if name == "Неизвестно":
+                    color = (0, 0, 255)  # красный для неизвестных
+                else:
+                    color = (0, 255, 0)  # зеленый для известных
+            else:
+                color = (0, 255, 0)  # зеленый по умолчанию
+                name = "Лицо"
+
+            # Толщина рамки
+            thickness = 2
+
+            # Рисуем прямоугольник
+            cv2.rectangle(frame, (x, y), (x + w, y + h), color, thickness)
+
+            # Добавляем подпись
+            font = cv2.FONT_HERSHEY_DUPLEX
+            font_scale = 0.6
+
+            # Фон для текста
+            text_size = cv2.getTextSize(name, font, font_scale, 1)[0]
+            text_bg_color = color
+            text_color = (255, 255, 255)  # белый текст
+
+            # Позиция текста (сверху или снизу, в зависимости от положения лица)
+            if y - 25 > 10:  # Если есть место сверху
+                text_y = y - 5
+                cv2.rectangle(
+                    frame, (x, y - 25), (x + text_size[0] + 10, y), text_bg_color, -1
+                )
+            else:  # Иначе снизу
+                text_y = y + h + 20
+                cv2.rectangle(
+                    frame,
+                    (x, y + h + 5),
+                    (x + text_size[0] + 10, y + h + 25),
+                    text_bg_color,
+                    -1,
+                )
+
+            # Рисуем текст
+            cv2.putText(
+                frame,
+                name,
+                (x + 5, text_y),
+                font,
+                font_scale,
+                text_color,
+                1,
+                cv2.LINE_AA,
+            )
+
+        return frame
+
     def reset_statistics(self):
         """Сброс статистики"""
         self.face_data = {"count": 0, "locations": [], "images": []}
