@@ -135,7 +135,7 @@ class FaceManager:
                 best_match_index = i
 
         # Если нашли достаточно близкое совпадение
-        if best_match_index is not None and best_distance < 0.6:
+        if best_match_index is not None and best_distance < 15:
             return self.known_faces_names[best_match_index]
 
         return "Неизвестно"
@@ -145,7 +145,7 @@ class FaceManager:
         recognized_names = []
         self.current_face_names = {}
         self.last_frame = frame.copy()
-        self.last_faces = faces.copy()
+        self.last_faces = list(faces)  # <- преобразуем в список
 
         for i, (x, y, w, h) in enumerate(faces):
             # Извлекаем лицо из кадра
@@ -217,16 +217,9 @@ class FaceManager:
             # Сохраняем в файл
             self.save_faces()
 
-            # Обновляем текущее имя лица
-            for idx, data in self.current_face_names.items():
-                if (
-                    data["x"] == x
-                    and data["y"] == y
-                    and data["w"] == w
-                    and data["h"] == h
-                ):
-                    data["name"] = name
-                    break
+            saved_id = face_data["id"]
+            if saved_id in self.current_face_names:
+                self.current_face_names[saved_id]["name"] = name
 
             print(f"✅ Лицо сохранено как '{name}' (файл: {face_filename})")
             return True
